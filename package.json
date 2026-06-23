@@ -1,0 +1,32 @@
+{
+  "name": "readme-anchor-doctor",
+  "version": "0.1.0",
+  "description": "A no-network Markdown CLI that validates GitHub-style relative links, heading anchors, and moved-section references across repository docs.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "readme-anchor-doctor": "./bin/readme-anchor-doctor.js"
+  },
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "files": [
+    "bin",
+    "src",
+    "types",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "markdown",
+    "readme",
+    "links",
+    "anchors",
+    "github"
+  ]
+}

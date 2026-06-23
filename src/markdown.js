@@ -1,0 +1,155 @@
+export function stripMarkdownInline(text) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/[*_~]/g, "")
+    .replace(/<([^ >]+@[^ >]+)>/g, "$1")
+    .replace(/<([^>]+)>/g, "$1")
+    .trim();
+}
+
+export function slugifyGitHubHeading(headingText, existing) {
+  const slugBase = stripMarkdownInline(headingText)
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s+/g, "-");
+
+  const slug = slugBase;
+  if (!existing) return slug;
+
+  const count = existing.get(slug) ?? 0;
+  existing.set(slug, count + 1);
+  return count === 0 ? slug : `${slug}-${count}`;
+}
+
+export function extractHeadings(markdown) {
+  const existing = new Map();
+  const anchors = new Set();
+  const lines = markdown.split(/\r?\n/);
+
+  for (const line of lines) {
+    const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line);
+    if (!match) continue;
+    anchors.add(slugifyGitHubHeading(match[2], existing));
+  }
+
+  return anchors;
+}
+
+function readDestination(source, openParen) {
+  let i = openParen + 1;
+  while (source[i] === " " || source[i] === "\t" || source[i] === "\n") i += 1;
+  if (source[i] === "<") {
+    const start = i + 1;
+    const end = source.indexOf(">", start);
+    if (end === -1) return { target: source.slice(start), offset: start, malformed: true };
+    const close = source.indexOf(")", end + 1);
+    if (close === -1) return null;
+    return { target: source.slice(start, end), offset: start, malformed: false };
+  }
+
+  const start = i;
+  let depth = 0;
+  for (; i < source.length; i += 1) {
+    const char = source[i];
+    if (char === "\\") {
+      i += 1;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    if (char === ")") {
+      if (depth === 0) return { target: source.slice(start, i).trim(), offset: start, malformed: false };
+      depth -= 1;
+    }
+    if (char === "\n") return null;
+  }
+  return null;
+}
+
+function lineColumnAt(text, offset) {
+  let line = 1;
+  let column = 1;
+  for (let i = 0; i < offset; i += 1) {
+    if (text[i] === "\n") {
+      line += 1;
+      column = 1;
+    } else {
+      column += 1;
+    }
+  }
+  return { line, column };
+}
+
+export function extractMarkdownLinks(markdown) {
+  const links = [];
+  const definitions = new Map();
+  const source = markdown.replace(/\r\n/g, "\n");
+  const definitionLineRe = /^[ \t]{0,3}\[([^\]]+)]:[ \t]*(.*)$/gm;
+
+  for (const match of source.matchAll(definitionLineRe)) {
+    const label = match[1].trim().toLowerCase();
+    const lineStart = match.index + match[0].indexOf(match[2]);
+    let target = "";
+    let columnOffset = lineStart;
+    let malformed = false;
+    const rest = match[2];
+    const restOffset = lineStart;
+    if (rest.startsWith("<")) {
+      const end = rest.indexOf(">");
+      if (end === -1) {
+        target = rest.slice(1);
+        columnOffset = restOffset + 1;
+        malformed = true;
+      } else {
+        target = rest.slice(1, end);
+        columnOffset = restOffset + 1;
+      }
+    } else {
+      const dest = /^(\S*)/.exec(rest)?.[1] ?? "";
+      target = dest;
+      columnOffset = restOffset;
+    }
+    const pos = lineColumnAt(source, columnOffset);
+    definitions.set(label, { target, line: pos.line, column: pos.column, image: false, malformed });
+  }
+
+  const inlineRe = /!?\[[^\]\n]*\]\(/g;
+  for (const match of source.matchAll(inlineRe)) {
+    const destination = readDestination(source, match.index + match[0].length - 1);
+    if (!destination) continue;
+    const pos = lineColumnAt(source, destination.offset);
+    links.push({
+      target: destination.target,
+      line: pos.line,
+      column: pos.column,
+      image: match[0].startsWith("!"),
+      malformed: destination.malformed
+    });
+  }
+
+  const fullReferenceRe = /!?\[([^\]\n]+)\]\[([^\]\n]*)\]/g;
+  for (const match of source.matchAll(fullReferenceRe)) {
+    if (source[match.index + match[0].length] === "(") continue;
+    const label = (match[2] || match[1]).trim().toLowerCase();
+    const def = definitions.get(label);
+    if (!def) continue;
+    links.push({ ...def, image: match[0].startsWith("!") });
+  }
+
+  const shortcutRe = /(?<!!)\[([^\]\n]+)\](?![\[(])/g;
+  for (const match of source.matchAll(shortcutRe)) {
+    const previous = source[match.index - 1];
+    if (previous === "]") continue;
+    const lineStart = source.lastIndexOf("\n", match.index) + 1;
+    const linePrefix = source.slice(lineStart, match.index);
+    if (/^[ \t]{0,3}$/.test(linePrefix) && source[match.index + match[0].length] === ":") continue;
+    const label = match[1].trim().toLowerCase();
+    const def = definitions.get(label);
+    if (def) links.push({ ...def, image: false });
+  }
+
+  return links;
+}
