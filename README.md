@@ -1,124 +1,95 @@
 # README Anchor Doctor
 
-README Anchor Doctor is a no-network CLI for maintainers and AI agents that checks local Markdown links, GitHub-style heading anchors, and case-sensitive repository paths before docs changes land.
+README Anchor Doctor is an offline CLI and Node API that checks whether a repository's Markdown docs still point to real local files and real GitHub-style heading anchors.
 
-## Overview
-
-README Anchor Doctor scans Markdown files in a repository and validates local relative links, same-file anchors, cross-file anchors, local image targets, ignored targets, and path casing. It reports diagnostics with stable file, line, column, code, and target fields.
-
-The scanner is deterministic and headless. It does not call the network, does not use the GitHub API, and does not write files while scanning.
+It is built for maintainers, documentation contributors, CI pipelines, pre-commit hooks, and AI coding agents that edit README files and docs.
 
 ## Why this exists
 
-Documentation refactors break links silently, especially when files move, sections are renamed, or duplicate headings need GitHub suffixes like `#usage-1`. Many failures only show up after review or after a reader clicks a stale link.
+Broken README links are easy to miss:
 
-This tool catches those local repository issues before push or CI merge, with output that is useful to humans and easy for automation to parse.
+- A docs file gets renamed, but `README.md` still links to the old path.
+- A heading changes from `## Install` to `## Setup`, but the table of contents still links to `#install`.
+- Two headings have the same text, so GitHub uses `#usage` and `#usage-1`, but the docs link to the wrong one.
+- A link works on macOS or Windows, but fails in Linux CI because `Guide.md` and `guide.md` are different names.
+- An AI agent edits docs and needs exact file/line/column diagnostics to repair links automatically.
 
-## Who should use this
+README Anchor Doctor focuses on those local repository problems. It does not call the network and does not check whether external URLs are alive.
 
-Repository maintainers, docs contributors, pre-commit users, CI maintainers, and autonomous coding agents that edit Markdown should use README Anchor Doctor before committing docs changes.
+## The niche
 
-## Highlights
+This project is not trying to replace every link checker.
 
-- Local relative Markdown link checks.
-- GitHub-style heading anchor checks.
-- Duplicate heading suffix handling.
-- Case mismatch diagnostics.
-- `.gitignore`, `--ignore`, and `--include` support.
-- Text and JSON output.
-- No network requests.
+Use `lychee` or `markdown-link-check` when you mainly need broad URL checking across websites, HTML, Markdown, and remote links.
 
-## Demo
+Use `markdownlint` when you mainly need Markdown style rules.
+
+Use README Anchor Doctor when you want a small, deterministic checker for GitHub README/doc refactors:
+
+- local relative Markdown links
+- local image paths
+- same-file and cross-file heading anchors
+- GitHub-style heading slugs, including duplicate suffixes such as `#usage-1`
+- path casing problems that break on Linux
+- `.gitignore` and explicit ignore rules
+- stable JSON diagnostics for CI and AI agents
+
+## What it checks
+
+README Anchor Doctor scans `.md` and `.markdown` files and validates local destinations such as:
+
+```md
+[Guide](docs/guide.md)
+[Install](docs/guide.md#install)
+[Usage](#usage)
+![Logo](assets/logo.png)
+[Reference link][guide]
+
+[guide]: docs/guide.md#intro
+```
+
+It reports problems including:
+
+- `missing-file` — a local target file does not exist, or a link escapes the repository root.
+- `missing-anchor` — a cross-file Markdown heading anchor does not exist.
+- `self-anchor-missing` — a same-file `#anchor` does not match a heading in that file.
+- `case-mismatch` — a path exists only with different filename casing.
+- `ignored-target` — a link points to a file excluded by `.gitignore` or `--ignore`.
+- `malformed-link` — a destination is empty, unterminated, or contains raw control characters.
+
+It intentionally ignores:
+
+- remote URLs such as `https://example.com`
+- protocol-relative URLs such as `//example.com/file`
+- `mailto:` and `tel:` links
+- remote image URLs
+- links and headings inside fenced or indented code blocks
+
+## Quick demo
 
 ```sh
 npx readme-anchor-doctor .
 ```
 
-Expected successful output:
+Successful output:
 
 ```text
 README Anchor Doctor: OK
 ```
 
-Failing-output style example:
+Example failure:
 
 ```text
 README.md:12:18 error missing-anchor docs/guide.md#install
 ```
 
-## Installation
-
-```sh
-npm install --save-dev readme-anchor-doctor
-```
-
-Local development install from a clone:
-
-```sh
-git clone https://github.com/OWNER/readme-anchor-doctor.git
-cd readme-anchor-doctor
-npm install
-npm test
-```
-
-## Quickstart
+For automation, use JSON:
 
 ```sh
 npx readme-anchor-doctor --format json .
 ```
 
-Expected JSON snippet:
-
-```json
-{
-  "ok": true,
-  "errorCount": 0,
-  "warningCount": 0,
-  "filesScanned": ["README.md"],
-  "diagnostics": []
-}
-```
-
-## Usage
-
-```sh
-readme-anchor-doctor [paths...] [--root <dir>] [--format text|json] [--ignore <glob>] [--include <glob>] [--fail-on-warnings] [--no-gitignore]
-readme-anchor-doctor --help
-readme-anchor-doctor --version
-```
-
-Options:
-
-| Option | Behavior |
-| --- | --- |
-| `paths...` | Files or directories to scan. Defaults to `.`. Directories are walked recursively. |
-| `--root <dir>` | Repository root used to resolve relative links and ignore rules. Defaults to `process.cwd()`. |
-| `--format text` | Default human-readable report. Prints `README Anchor Doctor: OK` when there are no diagnostics. |
-| `--format json` | Prints one JSON object with `ok`, `errorCount`, `warningCount`, `filesScanned`, and `diagnostics`. |
-| `--ignore <glob>` | Repeatable glob pattern to exclude files or directories relative to root. |
-| `--include <glob>` | Repeatable glob pattern for Markdown files to include relative to root. Defaults to `**/*.md` and `**/*.markdown`. |
-| `--fail-on-warnings` | Exits non-zero when warnings exist. Without it, warnings do not fail the command. |
-| `--no-gitignore` | Do not read `.gitignore`. By default, root `.gitignore` patterns are applied. |
-| `--help` | Prints usage and exits `0`. |
-| `--version` | Prints package version and exits `0`. |
-
-Filesystem writes: the scanner does not write files during scans.
-
-Git behavior: the scanner reads root `.gitignore` by default but does not run Git commands, create commits, or inspect history.
-
-Network behavior: the scanner does not make network requests and ignores remote URL status.
-
-Overwrite behavior: no files are overwritten by the scanner.
-
-Exit codes:
-
-| Code | Meaning |
-| --- | --- |
-| `0` | No errors, and no warnings when `--fail-on-warnings` is set. |
-| `1` | Link or anchor diagnostics were found that should fail the run. |
-| `2` | CLI usage error, unreadable root, invalid format, or invalid option value. |
-
-JSON output has a stable object shape for automation:
+Example JSON shape:
 
 ```json
 {
@@ -140,68 +111,241 @@ JSON output has a stable object shape for automation:
 }
 ```
 
-## Configuration
+## Installation
+
+As a project dev dependency after the package is available on npm:
 
 ```sh
-readme-anchor-doctor docs README.md --ignore "docs/drafts/**"
-readme-anchor-doctor . --include "docs/**/*.md" --no-gitignore
+npm install --save-dev readme-anchor-doctor
+```
+
+Then run:
+
+```sh
+npx readme-anchor-doctor .
+```
+
+From a local clone:
+
+```sh
+npm install
+npm test
+node bin/readme-anchor-doctor.js .
+```
+
+## CLI usage
+
+```sh
+readme-anchor-doctor [paths...] [--root <dir>] [--format text|json] [--ignore <glob>] [--include <glob>] [--fail-on-warnings] [--no-gitignore]
+readme-anchor-doctor --help
+readme-anchor-doctor --version
+```
+
+Options:
+
+| Option | Behavior |
+| --- | --- |
+| `paths...` | Files or directories to scan. Defaults to `.`. Directories are walked recursively. |
+| `--root <dir>` | Repository root used to resolve relative links and ignore rules. Defaults to `process.cwd()`. |
+| `--format text` | Default human-readable report. Prints `README Anchor Doctor: OK` when there are no diagnostics. |
+| `--format json` | Prints one JSON object with `ok`, `errorCount`, `warningCount`, `filesScanned`, and `diagnostics`. |
+| `--ignore <glob>` | Repeatable glob pattern to exclude files or directories relative to root. |
+| `--include <glob>` | Repeatable glob pattern for Markdown files to include. Defaults to `**/*.md` and `**/*.markdown`. |
+| `--fail-on-warnings` | Exits non-zero when warnings exist. Without it, warnings do not fail the command. |
+| `--no-gitignore` | Do not read root `.gitignore`. By default, root `.gitignore` patterns are applied. |
+| `--help` | Prints usage and exits `0`. |
+| `--version` | Prints package version and exits `0`. |
+
+Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | No errors, and no warnings when `--fail-on-warnings` is set. |
+| `1` | Link or anchor diagnostics were found that should fail the run. |
+| `2` | CLI usage error, unreadable root, invalid format, or invalid option value. |
+
+## Common workflows
+
+Check the whole repo:
+
+```sh
+readme-anchor-doctor .
+```
+
+Check only docs:
+
+```sh
+readme-anchor-doctor docs README.md
+```
+
+Check docs and fail CI on ignored-target warnings too:
+
+```sh
 readme-anchor-doctor . --fail-on-warnings
 ```
 
-`.gitignore` patterns are read from the repository root unless `--no-gitignore` is used. `--ignore` excludes scan inputs and reports links to excluded existing targets as `ignored-target` warnings. `--include` limits which Markdown files are scanned. `--root` controls the boundary for resolving links and rejecting paths that escape the repository. `--fail-on-warnings` makes warnings fail CI with exit code `1`.
+Ignore draft docs:
 
-## API
+```sh
+readme-anchor-doctor . --ignore "docs/drafts/**"
+```
+
+Only scan a documentation subtree:
+
+```sh
+readme-anchor-doctor . --include "docs/**/*.md"
+```
+
+Disable `.gitignore` handling:
+
+```sh
+readme-anchor-doctor . --no-gitignore
+```
+
+## Node API
 
 ```js
 import { scanMarkdownLinks, slugifyGitHubHeading } from "readme-anchor-doctor";
 
-const result = await scanMarkdownLinks({ root: process.cwd(), paths: ["README.md"] });
-console.log(result.ok);
+const result = await scanMarkdownLinks({
+  root: process.cwd(),
+  paths: ["README.md", "docs"]
+});
+
+if (!result.ok) {
+  console.log(result.diagnostics);
+}
 
 const slug = slugifyGitHubHeading("Hello, World!");
-console.log(slug);
+console.log(slug); // "hello-world"
 ```
 
-`scanMarkdownLinks()` returns the same result shape as JSON CLI output. Paths in results are repository-relative POSIX paths. `slugifyGitHubHeading(headingText, existing)` mutates the optional `Map` so callers can compute duplicate heading suffixes in document order.
+TypeScript declarations are included.
 
-## For AI agents and CI
+```ts
+export interface DoctorOptions {
+  root?: string;
+  paths?: string[];
+  include?: string[];
+  ignore?: string[];
+  gitignore?: boolean;
+}
+
+export interface DoctorResult {
+  ok: boolean;
+  errorCount: number;
+  warningCount: number;
+  filesScanned: string[];
+  diagnostics: Diagnostic[];
+}
+
+export function scanMarkdownLinks(options?: DoctorOptions): Promise<DoctorResult>;
+export function slugifyGitHubHeading(headingText: string, existing?: Map<string, number>): string;
+```
+
+## For CI
+
+Example GitHub Actions job:
+
+```yaml
+name: docs-links
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  docs-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npx readme-anchor-doctor . --fail-on-warnings
+```
+
+## For AI agents
+
+Use JSON mode so an agent can patch the right file without guessing:
 
 ```sh
 readme-anchor-doctor --format json .
 ```
 
-Agents should parse `diagnostics[]` and use `code`, `file`, `line`, `column`, and `target` to patch docs. The command is deterministic, headless, and performs no network I/O, so it is suitable for CI and pre-commit checks.
+Each diagnostic includes:
+
+- `code` — machine-readable reason, such as `missing-anchor` or `case-mismatch`
+- `file` — repository-relative Markdown source file
+- `line` and `column` — where the link destination starts
+- `target` — raw Markdown destination
+- `message` — short human-readable explanation
+
+This makes the tool useful as a post-edit check for autonomous documentation changes.
+
+## Behavior details
+
+- Paths are resolved relative to the source Markdown file.
+- `./`, `../`, query strings, fragments, and URL-encoded spaces are handled.
+- Links that escape `--root` are rejected.
+- Heading anchors are checked only for Markdown targets. Non-Markdown local files may have fragments, but only file existence is checked.
+- GitHub-style heading slugs are lowercased, punctuation is removed, whitespace becomes `-`, non-ASCII letters are preserved, and duplicate headings receive `-1`, `-2`, and later suffixes.
+- Fenced code blocks and indented code blocks are ignored for links, reference definitions, and headings.
+- The scanner reads root `.gitignore` by default but does not run Git commands.
+- The scanner does not write files and does not make network requests.
 
 ## Development
 
-```sh
-npm install
-npm test
-```
+Requirements:
 
-Node `>=20` is required. The project has no runtime dependencies.
+- Node.js 20 or newer
 
-## Testing
-
-The test suite uses Node's built-in test runner and temporary local fixtures. It does not touch the network.
+Run tests:
 
 ```sh
 npm test
 ```
 
-## Troubleshooting
+Run the CLI from this repository:
 
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| `missing-anchor` | Heading text changed or duplicate suffix is wrong. | Update the fragment to the generated GitHub slug. |
-| `case-mismatch` | Link casing differs from the directory entry. | Match the exact filename casing. |
-| `ignored-target` | Link points at a file excluded by `.gitignore` or `--ignore`. | Link to a tracked doc or run with `--no-gitignore` if intentional. |
-| Exit code `2` | CLI usage or filesystem error. | Check flags, root path, and path arguments. |
+```sh
+node bin/readme-anchor-doctor.js .
+node bin/readme-anchor-doctor.js --format json .
+```
 
-## Contributing
+Check the package contents:
 
-Add deterministic tests for every new diagnostic or option, avoid network-dependent behavior, and run `npm test` before opening a pull request.
+```sh
+npm pack --dry-run
+```
+
+## Project layout
+
+```text
+bin/readme-anchor-doctor.js  CLI argument parsing and output
+src/index.js                 file discovery, ignore handling, public scan API
+src/markdown.js              Markdown links, references, headings, GitHub slugs
+src/resolve.js               path resolution, case checks, anchor validation
+types/index.d.ts             public TypeScript declarations
+test/*.test.js               Node test runner coverage
+```
+
+## Limitations
+
+README Anchor Doctor deliberately stays small and offline.
+
+It does not:
+
+- check remote URL status
+- call GitHub or any other API
+- parse every advanced Markdown extension
+- validate HTML anchors inside Markdown
+- replace a full Markdown style linter
+
+Those tradeoffs keep it fast, deterministic, and safe to run in CI, pre-commit hooks, and AI-agent loops.
 
 ## License
 
-README Anchor Doctor is released under the [MIT License](LICENSE).
+MIT. See [LICENSE](LICENSE).

@@ -184,6 +184,71 @@ test("case mismatch is checked even when stat accepts the wrong-cased path", asy
   assert.deepEqual(result.diagnostics.map((item) => item.code), ["case-mismatch"]);
 });
 
+test("links and headings inside fenced code blocks are ignored", async () => {
+  const root = await fixture({
+    "README.md": [
+      "# Home",
+      "```md",
+      "[Example](docs/missing.md)",
+      "# Fake Anchor",
+      "[ref]: docs/missing-reference.md",
+      "```",
+      "[Bad](#fake-anchor)"
+    ].join("\n")
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["self-anchor-missing"]);
+  assert.equal(result.diagnostics[0].target, "#fake-anchor");
+});
+
+test("links and headings inside indented code blocks are ignored", async () => {
+  const root = await fixture({
+    "README.md": [
+      "# Home",
+      "",
+      "    [Example](docs/missing.md)",
+      "    # Fake Anchor",
+      "    [ref]: docs/missing-reference.md",
+      "",
+      "[Bad](#fake-anchor)"
+    ].join("\n")
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["self-anchor-missing"]);
+  assert.equal(result.diagnostics[0].target, "#fake-anchor");
+});
+
+test("indented paragraph continuation links are still validated", async () => {
+  const root = await fixture({
+    "README.md": [
+      "Intro paragraph",
+      "    [Continuation](docs/missing.md)"
+    ].join("\n")
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["missing-file"]);
+  assert.equal(result.diagnostics[0].target, "docs/missing.md");
+  assert.equal(result.diagnostics[0].line, 2);
+});
+
+test("links inside blockquoted fenced code are ignored but blockquote links are validated", async () => {
+  const root = await fixture({
+    "README.md": [
+      "# Home",
+      "> ```md",
+      "> [Hidden](docs/hidden.md)",
+      "> # Hidden Anchor",
+      "> ```",
+      "> [Visible](docs/visible-missing.md)",
+      "[Bad](#hidden-anchor)"
+    ].join("\n")
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["missing-file", "self-anchor-missing"]);
+  assert.equal(result.diagnostics[0].target, "docs/visible-missing.md");
+  assert.equal(result.diagnostics[1].target, "#hidden-anchor");
+});
+
 test("malformed empty link destination", async () => {
   const root = await fixture({ "README.md": "# Home\n\n[Empty]()\n" });
   const result = await scanMarkdownLinks({ root });

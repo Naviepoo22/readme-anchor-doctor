@@ -25,12 +25,88 @@ export function slugifyGitHubHeading(headingText, existing) {
   return count === 0 ? slug : `${slug}-${count}`;
 }
 
+function isBlankLine(line) {
+  return /^[ \t]*$/.test(line);
+}
+
+function startsParagraphBlock(line) {
+  return !isBlankLine(line) &&
+    !/^( {0,3})(#{1,6})[ \t]+/.test(line) &&
+    !/^( {0,3})(-{3,}|_{3,}|\*{3,})[ \t]*$/.test(line) &&
+    !/^( {0,3})(>|[-+*][ \t]+|\d+[.)][ \t]+)/.test(line) &&
+    !/^( {0,3})(`{3,}|~{3,})/.test(line);
+}
+
+function stripBlockQuoteMarkers(line) {
+  let rest = line;
+  while (true) {
+    const match = /^( {0,3})>[ \t]?/.exec(rest);
+    if (!match) return rest;
+    rest = rest.slice(match[0].length);
+  }
+}
+
+function codeBlockRanges(markdown) {
+  const ranges = [];
+  const source = markdown.replace(/\r\n/g, "\n");
+  const lines = source.matchAll(/.*(?:\n|$)/g);
+  let inFence = null;
+  let inParagraph = false;
+
+  for (const match of lines) {
+    const rawLine = match[0];
+    if (rawLine === "") continue;
+    const line = rawLine.replace(/\n$/, "");
+    const contentLine = stripBlockQuoteMarkers(line);
+    const start = match.index;
+    const end = start + rawLine.length;
+    const fenceMatch = /^( {0,3})(`{3,}|~{3,})/.exec(contentLine);
+
+    if (inFence) {
+      ranges.push([start, end]);
+      if (fenceMatch && fenceMatch[2][0] === inFence.char && fenceMatch[2].length >= inFence.length) {
+        inFence = null;
+      }
+      continue;
+    }
+
+    if (isBlankLine(contentLine)) {
+      inParagraph = false;
+      continue;
+    }
+
+    if (fenceMatch) {
+      inFence = { char: fenceMatch[2][0], length: fenceMatch[2].length };
+      ranges.push([start, end]);
+      inParagraph = false;
+      continue;
+    }
+
+    if (/^( {4,}|\t)/.test(contentLine) && !inParagraph) {
+      ranges.push([start, end]);
+      continue;
+    }
+
+    inParagraph = startsParagraphBlock(contentLine) || inParagraph;
+  }
+
+  return ranges;
+}
+
+function isInRanges(offset, ranges) {
+  return ranges.some(([start, end]) => offset >= start && offset < end);
+}
+
 export function extractHeadings(markdown) {
   const existing = new Map();
   const anchors = new Set();
-  const lines = markdown.split(/\r?\n/);
+  const source = markdown.replace(/\r\n/g, "\n");
+  const ranges = codeBlockRanges(source);
+  const lines = source.matchAll(/.*(?:\n|$)/g);
 
-  for (const line of lines) {
+  for (const item of lines) {
+    const line = item[0].replace(/\n$/, "");
+    if (line === "" || isInRanges(item.index, ranges)) continue;
     const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line);
     if (!match) continue;
     anchors.add(slugifyGitHubHeading(match[2], existing));
@@ -134,9 +210,11 @@ export function extractMarkdownLinks(markdown) {
   const links = [];
   const definitions = new Map();
   const source = markdown.replace(/\r\n/g, "\n");
+  const ranges = codeBlockRanges(source);
   const definitionLineRe = /^[ \t]{0,3}\[([^\]]+)]:[ \t]*(.*)$/gm;
 
   for (const match of source.matchAll(definitionLineRe)) {
+    if (isInRanges(match.index, ranges)) continue;
     const label = match[1].trim().toLowerCase();
     const lineStart = match.index + match[0].indexOf(match[2]);
     let target = "";
@@ -166,8 +244,9 @@ export function extractMarkdownLinks(markdown) {
 
   const inlineRe = /!?\[[^\]\n]*\]\(/g;
   for (const match of source.matchAll(inlineRe)) {
+    if (isInRanges(match.index, ranges)) continue;
     const destination = readDestination(source, match.index + match[0].length - 1);
-    if (!destination) continue;
+    if (!destination || isInRanges(destination.offset, ranges)) continue;
     const pos = lineColumnAt(source, destination.offset);
     links.push({
       target: destination.target,
