@@ -59,14 +59,61 @@ function readDestination(source, openParen) {
       i += 1;
       continue;
     }
+    if ((char === " " || char === "\t" || char === "\n") && depth === 0) {
+      const tail = readOptionalTitleTail(source, i);
+      if (tail) return { target: source.slice(start, i), offset: start, malformed: false };
+      if (char !== " ") return { target: source.slice(start, i + 1), offset: start, malformed: true };
+    }
+    if (/[\x00-\x1F\x7F]/.test(char)) return { target: source.slice(start, i + 1), offset: start, malformed: true };
     if (char === "(") depth += 1;
     if (char === ")") {
       if (depth === 0) return { target: source.slice(start, i).trim(), offset: start, malformed: false };
       depth -= 1;
     }
-    if (char === "\n") return null;
   }
   return null;
+}
+
+function readOptionalTitleTail(source, offset) {
+  let i = offset;
+  while (source[i] === " " || source[i] === "\t" || source[i] === "\n") i += 1;
+  if (source[i] === ")") return true;
+
+  const delimiter = source[i];
+  if (delimiter === "\"" || delimiter === "'") {
+    i += 1;
+    for (; i < source.length; i += 1) {
+      if (source[i] === "\\") {
+        i += 1;
+        continue;
+      }
+      if (source[i] === delimiter) {
+        i += 1;
+        while (source[i] === " " || source[i] === "\t" || source[i] === "\n") i += 1;
+        return source[i] === ")";
+      }
+    }
+    return false;
+  }
+
+  if (delimiter !== "(") return false;
+  let depth = 1;
+  for (i += 1; i < source.length; i += 1) {
+    if (source[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (source[i] === "(") depth += 1;
+    if (source[i] === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        i += 1;
+        while (source[i] === " " || source[i] === "\t" || source[i] === "\n") i += 1;
+        return source[i] === ")";
+      }
+    }
+  }
+  return false;
 }
 
 function lineColumnAt(text, offset) {

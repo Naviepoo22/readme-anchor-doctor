@@ -77,6 +77,33 @@ test("inline, reference, collapsed, shortcut, and remote links", async () => {
   assert.equal(result.diagnostics.length, 0);
 });
 
+test("inline links with optional titles validate only the destination", async () => {
+  const root = await fixture({
+    "README.md": [
+      "# Home",
+      "[Double](docs/a.md \"Title\")",
+      "[Single](docs/a.md 'Title')",
+      "[Paren](docs/a.md (Title))"
+    ].join("\n"),
+    "docs/a.md": "# A\n"
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.diagnostics, []);
+});
+
+test("inline destinations with raw control characters are malformed", async () => {
+  const root = await fixture({
+    "README.md": "[Newline](foo\nbar.md)\n[Control](foo\u0001bar.md)\n"
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["malformed-link", "malformed-link"]);
+  assert.equal(result.diagnostics[0].line, 1);
+  assert.equal(result.diagnostics[0].column, 11);
+  assert.equal(result.diagnostics[1].line, 3);
+  assert.equal(result.diagnostics[1].column, 11);
+});
+
 test("unused reference definitions are validated at the definition line", async () => {
   const root = await fixture({
     "README.md": "# Home\n\n[bad]: docs/missing.md\n"
