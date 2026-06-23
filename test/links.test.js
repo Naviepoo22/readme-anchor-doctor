@@ -249,6 +249,23 @@ test("links inside blockquoted fenced code are ignored but blockquote links are 
   assert.equal(result.diagnostics[1].target, "#hidden-anchor");
 });
 
+test("fenced code is not closed by fence text with trailing non-space content", async () => {
+  const root = await fixture({
+    "README.md": [
+      "# Home",
+      "```md",
+      "``` not a closer",
+      "[Hidden](docs/missing.md)",
+      "# Hidden Anchor",
+      "```",
+      "[Bad](#hidden-anchor)"
+    ].join("\n")
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["self-anchor-missing"]);
+  assert.equal(result.diagnostics[0].target, "#hidden-anchor");
+});
+
 test("malformed empty link destination", async () => {
   const root = await fixture({ "README.md": "# Home\n\n[Empty]()\n" });
   const result = await scanMarkdownLinks({ root });

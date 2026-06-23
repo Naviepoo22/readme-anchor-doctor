@@ -64,7 +64,7 @@ function codeBlockRanges(markdown) {
 
     if (inFence) {
       ranges.push([start, end]);
-      if (fenceMatch && fenceMatch[2][0] === inFence.char && fenceMatch[2].length >= inFence.length) {
+      if (fenceMatch && fenceMatch[2][0] === inFence.char && fenceMatch[2].length >= inFence.length && /^[ \t]*$/.test(contentLine.slice(fenceMatch[0].length))) {
         inFence = null;
       }
       continue;
