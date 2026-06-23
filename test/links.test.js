@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { scanMarkdownLinks } from "../src/index.js";
 import { fixture, runCli } from "./helpers.js";
@@ -75,6 +77,28 @@ test("inline, reference, collapsed, shortcut, and remote links", async () => {
   assert.equal(result.diagnostics.length, 0);
 });
 
+test("unused reference definitions are validated at the definition line", async () => {
+  const root = await fixture({
+    "README.md": "# Home\n\n[bad]: docs/missing.md\n"
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.diagnostics[0].code, "missing-file");
+  assert.equal(result.diagnostics[0].target, "docs/missing.md");
+  assert.equal(result.diagnostics[0].line, 3);
+  assert.equal(result.diagnostics[0].column, 8);
+});
+
+test("used reference definitions are validated once at the definition line", async () => {
+  const root = await fixture({
+    "README.md": "[Bad][bad]\n\n[bad]: docs/missing.md\n"
+  });
+  const result = await scanMarkdownLinks({ root });
+  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.diagnostics[0].code, "missing-file");
+  assert.equal(result.diagnostics[0].line, 3);
+});
+
 test("ignore behavior and fail-on-warnings", async () => {
   const root = await fixture({
     ".gitignore": "ignored.md\ndocs/drafts/\n",
@@ -111,6 +135,24 @@ test("case mismatch diagnostics", async () => {
     "README.md": "[Wrong](docs/guide.md)\n[Right](docs/Guide.md)\n",
     "docs/Guide.md": "# Guide\n"
   });
+  const result = await scanMarkdownLinks({ root, paths: ["README.md"] });
+  assert.deepEqual(result.diagnostics.map((item) => item.code), ["case-mismatch"]);
+});
+
+test("case mismatch is checked even when stat accepts the wrong-cased path", async (t) => {
+  const root = await fixture({
+    "README.md": "[Wrong](docs/guide.md)\n",
+    "docs/Guide.md": "# Guide\n"
+  });
+  const wrongCasePath = path.join(root, "docs", "guide.md");
+  const realPath = path.join(root, "docs", "Guide.md");
+  const stat = fs.stat.bind(fs);
+
+  t.mock.method(fs, "stat", async (filePath, ...args) => {
+    if (path.resolve(filePath) === wrongCasePath) return stat(realPath, ...args);
+    return stat(filePath, ...args);
+  });
+
   const result = await scanMarkdownLinks({ root, paths: ["README.md"] });
   assert.deepEqual(result.diagnostics.map((item) => item.code), ["case-mismatch"]);
 });

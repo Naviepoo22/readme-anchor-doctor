@@ -99,6 +99,9 @@ export async function resolveLink({ root, sourceAbs, sourceRel, link, isIgnored,
     }
     return diagnostic("error", "missing-file", link, sourceRel, "Link target file does not exist.");
   }
+  if (await findCaseMismatch(root, targetAbs)) {
+    return diagnostic("error", "case-mismatch", link, sourceRel, "Link target path casing differs from the filesystem entry.");
+  }
 
   if (isIgnored(targetRel)) {
     return diagnostic("warning", "ignored-target", link, sourceRel, "Link target is excluded by ignore rules.");

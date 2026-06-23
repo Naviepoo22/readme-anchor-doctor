@@ -115,6 +115,7 @@ export function extractMarkdownLinks(markdown) {
     const pos = lineColumnAt(source, columnOffset);
     definitions.set(label, { target, line: pos.line, column: pos.column, image: false, malformed });
   }
+  links.push(...definitions.values());
 
   const inlineRe = /!?\[[^\]\n]*\]\(/g;
   for (const match of source.matchAll(inlineRe)) {
@@ -128,27 +129,6 @@ export function extractMarkdownLinks(markdown) {
       image: match[0].startsWith("!"),
       malformed: destination.malformed
     });
-  }
-
-  const fullReferenceRe = /!?\[([^\]\n]+)\]\[([^\]\n]*)\]/g;
-  for (const match of source.matchAll(fullReferenceRe)) {
-    if (source[match.index + match[0].length] === "(") continue;
-    const label = (match[2] || match[1]).trim().toLowerCase();
-    const def = definitions.get(label);
-    if (!def) continue;
-    links.push({ ...def, image: match[0].startsWith("!") });
-  }
-
-  const shortcutRe = /(?<!!)\[([^\]\n]+)\](?![\[(])/g;
-  for (const match of source.matchAll(shortcutRe)) {
-    const previous = source[match.index - 1];
-    if (previous === "]") continue;
-    const lineStart = source.lastIndexOf("\n", match.index) + 1;
-    const linePrefix = source.slice(lineStart, match.index);
-    if (/^[ \t]{0,3}$/.test(linePrefix) && source[match.index + match[0].length] === ":") continue;
-    const label = match[1].trim().toLowerCase();
-    const def = definitions.get(label);
-    if (def) links.push({ ...def, image: false });
   }
 
   return links;
